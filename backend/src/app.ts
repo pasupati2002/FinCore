@@ -8,6 +8,7 @@ import authRoutes from "./routes/auth";
 import profileRoutes from "./routes/profile";
 import transferRoutes from "./routes/transfers";
 import webhookRoutes from "./routes/webhooks";
+import walletRoutes from "./routes/wallets";
 
 const app = express();
 
@@ -50,6 +51,7 @@ app.use("/api/customers", customerRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/transfers", transferRoutes);
+app.use("/api/wallets", walletRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({
