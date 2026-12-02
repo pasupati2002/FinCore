@@ -1,0 +1,219 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String           @id @default(uuid())
+  email         String           @unique
+  password      String
+  fullName      String
+  role          UserRole         @default(CUSTOMER)
+  isActive      Boolean          @default(true)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  auditLogs     AuditLog[]
+  beneficiaries Beneficiary[]
+  customer      CustomerProfile?
+  transfers     Transfer[]       @relation("CreatedTransfers")
+  wallets       Wallet[]
+}
+
+model CustomerProfile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  phone     String?
+  address   String?
+  kycStatus String   @default("PENDING")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model Wallet {
+  id             String          @id @default(uuid())
+  userId         String
+  walletNumber   String          @unique
+  currency       String          @default("INR")
+  balance        Decimal         @default(0) @db.Decimal(18, 2)
+  status         WalletStatus    @default(ACTIVE)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  ledgerAccounts LedgerAccount[]
+  incoming       Transfer[]      @relation("DestinationWallet")
+  outgoing       Transfer[]      @relation("SourceWallet")
+  user           User            @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+}
+
+model Beneficiary {
+  id               String     @id @default(uuid())
+  userId           String
+  name             String
+  accountReference String
+  bankName         String
+  isActive         Boolean    @default(true)
+  createdAt        DateTime   @default(now())
+  user             User       @relation(fields: [userId], references: [id])
+  transfers        Transfer[]
+
+  @@index([userId])
+}
+
+model Transfer {
+  id                  String         @id @default(uuid())
+  reference           String         @unique
+  idempotencyKey      String         @unique
+  sourceWalletId      String
+  destinationWalletId String
+  beneficiaryId       String?
+  createdById         String
+  amount              Decimal        @db.Decimal(18, 2)
+  currency            String         @default("INR")
+  status              TransferStatus @default(PENDING)
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  journal             JournalEntry?
+  beneficiary         Beneficiary?   @relation(fields: [beneficiaryId], references: [id])
+  createdBy           User           @relation("CreatedTransfers", fields: [createdById], references: [id])
+  destinationWallet   Wallet         @relation("DestinationWallet", fields: [destinationWalletId], references: [id])
+  sourceWallet        Wallet         @relation("SourceWallet", fields: [sourceWalletId], references: [id])
+
+  @@index([sourceWalletId])
+  @@index([destinationWalletId])
+  @@index([status])
+}
+
+model LedgerAccount {
+  id        String            @id @default(uuid())
+  walletId  String?
+  code      String            @unique
+  name      String
+  type      LedgerAccountType
+  currency  String            @default("INR")
+  createdAt DateTime          @default(now())
+  wallet    Wallet?           @relation(fields: [walletId], references: [id])
+  entries   LedgerEntry[]
+}
+
+model JournalEntry {
+  id          String        @id @default(uuid())
+  transferId  String        @unique
+  description String
+  createdAt   DateTime      @default(now())
+  transfer    Transfer      @relation(fields: [transferId], references: [id])
+  entries     LedgerEntry[]
+}
+
+model LedgerEntry {
+  id             String        @id @default(uuid())
+  journalEntryId String
+  accountId      String
+  debit          Decimal       @default(0) @db.Decimal(18, 2)
+  credit         Decimal       @default(0) @db.Decimal(18, 2)
+  createdAt      DateTime      @default(now())
+  account        LedgerAccount @relation(fields: [accountId], references: [id])
+  journalEntry   JournalEntry  @relation(fields: [journalEntryId], references: [id])
+
+  @@index([journalEntryId])
+  @@index([accountId])
+}
+
+model AuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([entity, entityId])
+}
+
+enum UserRole {
+  CUSTOMER
+  SUPPORT_AGENT
+  OPERATIONS_ANALYST
+  FINANCE_ADMIN
+  PLATFORM_ADMIN
+}
+
+enum WalletStatus {
+  ACTIVE
+  FROZEN
+  CLOSED
+}
+
+enum TransferStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REVERSED
+}
+
+enum LedgerAccountType {
+  ASSET
+  LIABILITY
+  REVENUE
+  EXPENSE
+  EQUITY
+}
+
+enum DisputeStatus {
+  OPEN
+  UNDER_REVIEW
+  RESOLVED
+  REJECTED
+}
+
+model WebhookEvent {
+  id                String             @id @default(uuid())
+  provider          String
+  providerEventId   String
+  eventType         String
+  payload           Json
+  signatureVerified Boolean            @default(false)
+  status            WebhookEventStatus @default(RECEIVED)
+  receivedAt        DateTime           @default(now())
+  processedAt       DateTime?
+  errorMessage      String?
+  notifications     Notification[]
+
+  @@unique([provider, providerEventId])
+  @@index([status])
+  @@index([receivedAt])
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+
+
+model Notification {
+  id             String       @id @default(uuid())
+  webhookEventId String
+  channel        String       @default("IN_APP")
+  recipient      String
+  message        String
+  status         String       @default("PENDING")
+  createdAt      DateTime     @default(now())
+  sentAt         DateTime?
+
+  webhookEvent   WebhookEvent @relation(fields: [webhookEventId], references: [id], onDelete: Cascade)
+
+  @@unique([webhookEventId, channel])
+  @@index([status])
+}
